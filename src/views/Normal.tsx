@@ -60,7 +60,12 @@ const Normal: FC = () => {
       reportTrainerError(e);
       return;
     }
-    if (!latest || latest.title === installed.title) {
+    if (!latest) {
+      // Not "up to date": the page changed or lost its files.
+      reportTrainerError("no downloads found on the trainer's page");
+      return;
+    }
+    if (latest.title === installed.title) {
       sendNotice(t("TRAINER_UP_TO_DATE"));
       return;
     }

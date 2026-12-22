@@ -31,6 +31,21 @@ class FlingParserTest(unittest.TestCase):
         self.assertEqual(page["versions"][0]["title"], "Elden.Ring.v1.02-v1.16.1.Plus.35.Trainer-FLiNG")
         self.assertTrue(page["versions"][0]["url"].startswith("https://flingtrainer.com/downloads/"))
 
+    def test_parse_trainer_page_with_attributes_in_another_order(self):
+        page = fling.parse_trainer_page(read_fixture("fling_trainer_2026_12.html"))
+        self.assertEqual([v["title"] for v in page["versions"]], [
+            "Cyberpunk.2077.v2.0-v2.5.x.Plus.49.Trainer-FLiNG",
+            "Cyberpunk.2077.v2.0-v2.5.Plus.46.Trainer.Updated-FLiNG"])
+        self.assertEqual(page["versions"][0]["url"], "https://flingtrainer.com/downloads/cO_oxS1mtuXQYyyJR7iJMQ,,")
+
+    def test_search_leaves_out_the_sidebar(self):
+        results = fling.parse_search(read_fixture("fling_search_2026_12.html"))
+        self.assertEqual([r["title"] for r in results], ["Mount & Blade II: Bannerlord Trainer"])
+
+    def test_file_name_stays_inside_the_folder(self):
+        self.assertEqual(fling.file_name("https://flingtrainer.com/x/..%2F..%2Fevil.exe"), "evil.exe")
+        self.assertEqual(fling.file_name("https://flingtrainer.com/x/New%20Trainer.exe"), "New Trainer.exe")
+
     def test_rejects_foreign_urls(self):
         with self.assertRaises(ValueError):
             fling.list_versions("https://evil.example.com/trainer/x/")

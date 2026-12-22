@@ -16,10 +16,10 @@ ALLOWED_HOSTS = {"flingtrainer.com", "www.flingtrainer.com"}
 USER_AGENT = "Mozilla/5.0 (X11; Linux x86_64) AutoCheatDeck"
 MAX_DOWNLOAD_BYTES = 200 * 1024 * 1024
 
-_TRAINER_LINK = re.compile(r'<a[^>]+href="(https://flingtrainer\.com/trainer/[^"#]+/)"[^>]*>([^<]+)</a>')
-_DOWNLOAD_LINK = re.compile(
-    r'<a[^>]+href="(https://flingtrainer\.com/downloads/[^"]+)"[^>]*title="([^"]+)"[^>]*class="attachment-link"'
-)
+_LINK = re.compile(r'<a\s((?:[^>"]|"[^"]*")*)>([^<]*)</a>')
+_ATTRIBUTE = re.compile(r'([\w-]+)\s*=\s*"([^"]*)"')
+_TRAINER_URL = re.compile(r"https://flingtrainer\.com/trainer/[^\"#]+/")
+_DOWNLOAD_URL = re.compile(r"https://flingtrainer\.com/downloads/[^\"]+")
 _LAST_UPDATED = re.compile(r"Last Updated:\s*([0-9.]+)")
 
 
@@ -45,11 +45,21 @@ def _fetch_text(url: str) -> str:
         return response.read().decode("utf-8", errors="replace")
 
 
+def _links(page: str) -> list[tuple[dict[str, str], str]]:
+    """Every text link as (attributes, text). Attributes are looked up by name because the site
+    changes their order."""
+    return [({name.lower(): html.unescape(value) for name, value in _ATTRIBUTE.findall(attributes)},
+             html.unescape(text).strip()) for attributes, text in _LINK.findall(page)]
+
+
 def parse_search(page: str) -> list[dict]:
     results: list[dict] = []
     seen: set[str] = set()
-    for url, title in _TRAINER_LINK.findall(page):
-        title = html.unescape(title).strip()
+    for attributes, title in _links(page):
+        url = attributes.get("href", "")
+        # Results are marked rel="bookmark"; the sidebar's popular and recent trainers aren't.
+        if "bookmark" not in attributes.get("rel", "").split() or not _TRAINER_URL.fullmatch(url):
+            continue
         if url in seen or not title:
             continue
         seen.add(url)
@@ -59,7 +69,10 @@ def parse_search(page: str) -> list[dict]:
 
 def parse_trainer_page(page: str) -> dict:
     versions = [
-        {"url": url, "title": html.unescape(title).strip()} for url, title in _DOWNLOAD_LINK.findall(page)
+        {"url": attributes["href"], "title": attributes.get("title", "").strip() or text}
+        for attributes, text in _links(page)
+        if "attachment-link" in attributes.get("class", "").split()
+        and _DOWNLOAD_URL.fullmatch(attributes.get("href", ""))
     ]
     updated = _LAST_UPDATED.search(page)
     return {"versions": versions, "lastUpdated": updated.group(1) if updated else None}
@@ -82,13 +95,19 @@ def _find_exe(directory: str) -> str | None:
     return None
 
 
+def file_name(url: str) -> str:
+    """The last part of the URL's path, decoded. Split after decoding, so an encoded slash or
+    backslash (%2F, %5C) can't lead outside the trainer's folder."""
+    return re.split(r"[\\/]", urllib.parse.unquote(urllib.parse.urlparse(url).path))[-1]
+
+
 def download(download_url: str, page_url: str, target_dir: str) -> dict:
     """Download a trainer into target_dir (replacing its contents) and return the exe path."""
     _check_url(page_url)
     os.makedirs(os.path.dirname(target_dir), exist_ok=True)
     tmp_path = target_dir + ".part"
     with _get(download_url, referer=page_url) as response:
-        final_name = urllib.parse.unquote(os.path.basename(urllib.parse.urlparse(response.geturl()).path))
+        final_name = file_name(response.geturl())
         digest = hashlib.sha256()
         size = 0
         with open(tmp_path, "wb") as out:
